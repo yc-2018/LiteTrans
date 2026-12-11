@@ -87,11 +87,22 @@ namespace LiteTrans
             p.Note("例：目标=简体中文、反向=英语时，英文译成中文，中文则译成英文。主窗口左上角可直接选择自动判断或固定译入语言。");
 
             p.Section("引擎");
-            _preferredEngineOptions = CreatePreferredEngineOptions();
-            _preferredEnginePicker = p.Combo("首选引擎", "Engine", _preferredEngineOptions, 260);
+            _engineOptions = CreateEngineOptions();
+            _engineCheckList = p.CheckList("翻译引擎", _engineOptions, _c.SelectedEngines, 118);
+            p.AddCommit(delegate
+            {
+                var keys = GetCheckedEngineKeys();
+                if (keys.Count == 0) return;
+                _c.SelectedEngines = keys;
+                _c.TranslateAllEngines = keys.Count == Translator.GetConfiguredEngineKeys(_c).Count;
+                bool firstKnown = false;
+                foreach (var key in keys)
+                    if (string.Equals(key, _c.Engine, StringComparison.OrdinalIgnoreCase)) { firstKnown = true; break; }
+                if (!firstKnown) _c.Engine = keys[0];
+            });
             p.Switch("单词词典增强", "DictEnhance", "查单词时附带音标和分词性释义");
             p.TextField("请求超时（毫秒）", "TimeoutMs", 110);
-            p.Note("任一引擎失败会自动回退到腾讯翻译，因此始终可用。主窗口标题栏的多引擎按钮可同时请求所有已配置引擎。");
+            p.Note("勾选参与翻译的引擎，可以多选；主窗口底部也能随时调整。未勾选任何项时至少保留第一个可用引擎。");
 
             p.Section("剪贴板文本预处理");
             p.Switch("驼峰命名拆词", "SplitCamel", "getUserName → get User Name");
@@ -101,7 +112,7 @@ namespace LiteTrans
             p.Switch("去除注释符号", "StripCodeComment", "剥掉行首的 // # * 等");
         }
 
-        private List<KeyValuePair<string, string>> CreatePreferredEngineOptions()
+        private List<KeyValuePair<string, string>> CreateEngineOptions()
         {
             _c.NormalizeAiProviders();
             if (string.Equals(_c.Engine, "ai", StringComparison.OrdinalIgnoreCase))
@@ -109,8 +120,7 @@ namespace LiteTrans
 
             var options = new List<KeyValuePair<string, string>>
             {
-                new KeyValuePair<string, string>("transmart", "腾讯翻译（免密钥，推荐）"),
-                new KeyValuePair<string, string>("microsoft", "微软翻译（免密钥）"),
+                new KeyValuePair<string, string>("microsoft", "微软翻译（免密钥，推荐）"),
                 new KeyValuePair<string, string>("baidu", "百度翻译（需密钥）")
             };
             foreach (var provider in _c.AiProviders)
@@ -123,38 +133,45 @@ namespace LiteTrans
                          string.IsNullOrWhiteSpace(provider.Model)) label += "（未配置）";
                 options.Add(new KeyValuePair<string, string>(key, label));
             }
-
-            bool knownEngine = false;
-            foreach (var option in options)
-                if (string.Equals(option.Key, _c.Engine, StringComparison.OrdinalIgnoreCase)) { knownEngine = true; break; }
-            if (!knownEngine && !string.IsNullOrWhiteSpace(_c.Engine))
-                options.Add(new KeyValuePair<string, string>(_c.Engine, Translator.EngineDisplay(_c.Engine, _c)));
             return options;
         }
 
-        private void RefreshPreferredEngineOptions()
+        private List<string> GetCheckedEngineKeys()
         {
-            if (_preferredEnginePicker == null || _preferredEngineOptions == null) return;
+            var keys = new List<string>();
+            if (_engineCheckList == null || _engineOptions == null) return keys;
+            for (int i = 0; i < _engineOptions.Count && i < _engineCheckList.Items.Count; i++)
+                if (_engineCheckList.GetItemChecked(i)) keys.Add(_engineOptions[i].Key);
+            return keys;
+        }
 
-            var refreshed = CreatePreferredEngineOptions();
-            _preferredEngineOptions.Clear();
-            foreach (var option in refreshed) _preferredEngineOptions.Add(option);
+        private void RefreshEngineOptions()
+        {
+            if (_engineCheckList == null || _engineOptions == null) return;
 
-            _preferredEnginePicker.BeginUpdate();
+            var checkedKeys = GetCheckedEngineKeys();
+            var refreshed = CreateEngineOptions();
+            _engineOptions.Clear();
+            foreach (var option in refreshed) _engineOptions.Add(option);
+
+            _engineCheckList.BeginUpdate();
             try
             {
-                _preferredEnginePicker.Items.Clear();
-                int selected = -1;
-                for (int i = 0; i < _preferredEngineOptions.Count; i++)
+                _engineCheckList.Items.Clear();
+                bool anyChecked = false;
+                for (int i = 0; i < _engineOptions.Count; i++)
                 {
-                    var option = _preferredEngineOptions[i];
-                    _preferredEnginePicker.Items.Add(option.Value);
-                    if (string.Equals(option.Key, _c.Engine, StringComparison.OrdinalIgnoreCase)) selected = i;
+                    var option = _engineOptions[i];
+                    bool isChecked = false;
+                    foreach (var key in checkedKeys)
+                        if (string.Equals(key, option.Key, StringComparison.OrdinalIgnoreCase)) { isChecked = true; break; }
+                    _engineCheckList.Items.Add(option.Value, isChecked);
+                    if (isChecked) anyChecked = true;
                 }
-                if (selected < 0 && _preferredEnginePicker.Items.Count > 0) selected = 0;
-                _preferredEnginePicker.SelectedIndex = selected;
+                if (!anyChecked && _engineCheckList.Items.Count > 0)
+                    _engineCheckList.SetItemChecked(0, true);
             }
-            finally { _preferredEnginePicker.EndUpdate(); }
+            finally { _engineCheckList.EndUpdate(); }
         }
 
         private static List<KeyValuePair<string, string>> FontOptions()

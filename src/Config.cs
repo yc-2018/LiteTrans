@@ -78,8 +78,9 @@ namespace LiteTrans
         public bool CompactMode = false;
 
         // —— 引擎 ——
-        public string Engine = "transmart";            // transmart | ai | baidu
-        public bool TranslateAllEngines = false;        // 主窗口同时请求所有已配置引擎
+        public string Engine = "microsoft";            // 默认首选引擎，兼容旧配置与测试
+        public List<string> SelectedEngines = new List<string>(); // 主窗口勾选的翻译引擎（可多选）
+        public bool TranslateAllEngines = false;        // 旧版“全部翻译”开关，仅用于迁移旧配置
         public bool DictEnhance = true;                // 单词时附加词典释义/音标
         public int TimeoutMs = 9000;
 
@@ -145,6 +146,8 @@ namespace LiteTrans
             }
             catch { /* 配置损坏则回退默认值 */ }
             cfg.NormalizeAiProviders();
+            cfg.NormalizeEngine();
+            cfg.NormalizeEngineSelection();
             cfg.NormalizeTranslationMode();
             cfg.NormalizeWindowSize();
             return cfg;
@@ -219,7 +222,7 @@ namespace LiteTrans
                 var id = Engine.Substring(3);
                 foreach (var provider in AiProviders)
                     if (string.Equals(provider.Id, id, StringComparison.OrdinalIgnoreCase)) { found = true; break; }
-                if (!found) Engine = "transmart";
+                if (!found) Engine = "microsoft";
             }
 
             // 保留旧字段镜像，便于降级到旧版本时仍能读取第一项配置。
@@ -242,8 +245,64 @@ namespace LiteTrans
                 AiModel = "";
                 AiPrompt = "";
                 if ((Engine ?? "").StartsWith("ai", StringComparison.OrdinalIgnoreCase))
-                    Engine = "transmart";
+                    Engine = "microsoft";
             }
+        }
+
+        /// <summary>腾讯交互翻译已停止服务，旧配置中的首选引擎统一迁移到微软翻译。</summary>
+        public void NormalizeEngine()
+        {
+            var engine = (Engine ?? "").Trim();
+            if (string.IsNullOrEmpty(engine) ||
+                string.Equals(engine, "transmart", StringComparison.OrdinalIgnoreCase))
+                Engine = "microsoft";
+        }
+
+        /// <summary>
+        /// 归一化主窗口的多选引擎：去掉已删除/未配置的项，并兼容旧版的
+        /// TranslateAllEngines + Engine 单选配置。
+        /// </summary>
+        public void NormalizeEngineSelection()
+        {
+            if (SelectedEngines == null) SelectedEngines = new List<string>();
+
+            var available = Translator.GetConfiguredEngineKeys(this);
+            var selected = new List<string>();
+            foreach (var key in SelectedEngines)
+            {
+                if (string.IsNullOrWhiteSpace(key)) continue;
+                if (FindEngine(available, key) < 0) continue;
+                if (!ContainsEngine(selected, key)) selected.Add(key);
+            }
+
+            if (selected.Count == 0)
+            {
+                if (TranslateAllEngines)
+                {
+                    foreach (var key in available) selected.Add(key);
+                }
+                else
+                {
+                    int preferred = FindEngine(available, Engine);
+                    if (preferred >= 0) selected.Add(available[preferred]);
+                }
+            }
+
+            if (selected.Count == 0 && available.Count > 0) selected.Add(available[0]);
+            SelectedEngines = selected;
+        }
+
+        private static int FindEngine(List<string> list, string key)
+        {
+            if (list == null || string.IsNullOrWhiteSpace(key)) return -1;
+            for (int i = 0; i < list.Count; i++)
+                if (string.Equals(list[i], key, StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
+        }
+
+        private static bool ContainsEngine(List<string> list, string key)
+        {
+            return FindEngine(list, key) >= 0;
         }
 
         public static string AiEngineKey(AiProviderConfig provider)
@@ -299,6 +358,7 @@ namespace LiteTrans
                     else if (f.FieldType == typeof(bool)) f.SetValue(this, Convert.ToBoolean(v));
                     else if (f.FieldType == typeof(int)) f.SetValue(this, Convert.ToInt32(v));
                     else if (f.Name == "AiProviders") AiProviders = ReadAiProviders(v);
+                    else if (f.Name == "SelectedEngines") SelectedEngines = ReadStringList(v);
                 }
                 catch { }
             }
@@ -331,11 +391,31 @@ namespace LiteTrans
             return result;
         }
 
+        private static List<string> ReadStringList(object value)
+        {
+            var result = new List<string>();
+            var text = value as string;
+            if (text != null)
+            {
+                foreach (var part in text.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+                    result.Add(part.Trim());
+                return result;
+            }
+
+            var items = value as IEnumerable;
+            if (items == null) return result;
+            foreach (var item in items)
+                if (item != null) result.Add(Convert.ToString(item));
+            return result;
+        }
+
         public void Save()
         {
             try
             {
                 NormalizeAiProviders();
+                NormalizeEngine();
+                NormalizeEngineSelection();
                 Directory.CreateDirectory(Dir);
                 var json = new JavaScriptSerializer().Serialize(this);
                 File.WriteAllText(FilePath, Json.Pretty(json), new UTF8Encoding(false));
@@ -347,6 +427,9 @@ namespace LiteTrans
         {
             var c = new Config();
             foreach (var f in typeof(Config).GetFields()) f.SetValue(c, f.GetValue(this));
+            c.SelectedEngines = new List<string>();
+            if (SelectedEngines != null)
+                foreach (var key in SelectedEngines) c.SelectedEngines.Add(key);
             c.AiProviders = new List<AiProviderConfig>();
             if (AiProviders != null)
                 foreach (var provider in AiProviders)

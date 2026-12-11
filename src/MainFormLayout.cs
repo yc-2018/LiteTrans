@@ -243,8 +243,6 @@ namespace LiteTrans
             _modePicker.ForeColor = t.Text;
             SyncModePicker();
 
-            _allEngines = C.TranslateAllEngines;
-
             _status.ForeColor = t.SubText;
 
             _engineLabel.ForeColor = t.SubText;
@@ -283,7 +281,7 @@ namespace LiteTrans
 
             Invalidate(true);
             Relayout();
-            if (_lastResults != null && _allEngines)
+            if (_lastResults != null && _lastResults.Count > 1)
                 RenderResults(_lastResults, true);
             else if (_last != null)
                 RenderResult(_last);

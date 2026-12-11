@@ -46,7 +46,7 @@ namespace LiteTrans
             p.ButtonRow("", "测试百度翻译", delegate { TestEngine("baidu"); }, 150);
 
             p.Section("连通性测试");
-            p.ButtonRow("", "测试首选引擎", delegate { TestEngine(null); }, 150);
+            p.ButtonRow("", "测试默认引擎", delegate { TestEngine(null); }, 150);
             p.ButtonRow("", "打开配置文件夹", delegate
             {
                 try

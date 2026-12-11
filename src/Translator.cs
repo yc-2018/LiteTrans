@@ -152,7 +152,7 @@ namespace LiteTrans
                        !string.IsNullOrWhiteSpace(provider.BaseUrl) &&
                        !string.IsNullOrWhiteSpace(provider.Model);
             }
-            return engine == "transmart" || string.IsNullOrWhiteSpace(engine);
+            return string.IsNullOrWhiteSpace(engine);
         }
 
         private static string MissingConfigNotice(string engine, string actual, Config c = null)
@@ -167,18 +167,17 @@ namespace LiteTrans
             var list = new List<string>();
             if (IsEngineConfigured(c.Engine, c)) list.Add(NormalizeEngineKey(c.Engine, c));
 
-            if (!list.Contains("transmart")) list.Add("transmart");      // 免密钥主力，永远兜底
+            if (!list.Contains("microsoft")) list.Add("microsoft");      // 免密钥主力，永远兜底
             if (!list.Contains("baidu") && IsEngineConfigured("baidu", c)) list.Add("baidu");
             foreach (var engine in GetConfiguredEngineKeys(c))
                 if (!list.Contains(engine)) list.Add(engine);
             return list;
         }
 
-        /// <summary>返回当前已启用且配置完整的引擎标识；腾讯翻译始终可用。</summary>
+        /// <summary>返回当前已启用且配置完整的引擎标识；微软翻译始终可用。</summary>
         public static List<string> GetConfiguredEngineKeys(Config c)
         {
-            var list = new List<string> { "transmart" };
-            list.Add("microsoft");
+            var list = new List<string> { "microsoft" };
             if (IsEngineConfigured("baidu", c)) list.Add("baidu");
             c.NormalizeAiProviders();
             foreach (var provider in c.AiProviders)
@@ -199,12 +198,13 @@ namespace LiteTrans
         {
             if (engine == "baidu") return "百度翻译";
             if (engine == "microsoft") return "微软翻译";
+            if (engine == "transmart") return "腾讯翻译（已停运）";
             if (engine == "ai" || (engine ?? "").StartsWith("ai:", StringComparison.OrdinalIgnoreCase))
             {
                 var provider = c == null ? null : c.FindAiProvider(engine);
                 return provider == null || string.IsNullOrWhiteSpace(provider.Name) ? "AI 精翻" : provider.Name;
             }
-            return "腾讯翻译";
+            return string.IsNullOrWhiteSpace(engine) ? "未知引擎" : engine;
         }
 
         private static string NormalizeEngineKey(string engine, Config c)
@@ -213,7 +213,7 @@ namespace LiteTrans
             return Config.AiEngineKey(c.FindAiProvider(engine));
         }
 
-        // ================== 腾讯交互翻译（免密钥） ==================
+        // ================== 腾讯交互翻译（2026 年已停运，保留仅用于兼容旧配置与历史） ==================
         private static void Transmart(string text, TransResult r, Config c)
         {
             var lines = text.Split('\n');

@@ -32,7 +32,7 @@ namespace LiteTrans
         // 底部
         private Panel _foot;
         private Label _engineLabel;
-        private ComboBox _enginePicker;
+        private MultiSelectPicker _enginePicker;
         private Label _status;
         private FlatBtn _btnTrans;
         private IconBtn _btnSpeak, _btnCopy;
@@ -46,15 +46,11 @@ namespace LiteTrans
         private TransResult _last;
         private List<TransResult> _lastResults;
         private bool _fromSelection;         // 本次内容是否来自划词抓取
-        private bool _allEngines;
         private bool _syncingModePicker;
-        private bool _syncingEnginePicker;
         private System.Windows.Forms.Timer _loadingTimer;
         private int _loadingFrame;
         private bool _loadingActive;
 
-        private const string AllEnginesKey = "all";
-        private readonly List<string> _engineKeys = new List<string>();
         private static readonly string[] ModeKeys = { "auto", "forward", "reverse" };
 
         // 界面按 96 DPI 设计；字体用 pt 会自己随 DPI 放大，间距和控件尺寸也
@@ -69,7 +65,6 @@ namespace LiteTrans
         public MainForm(TrayApp app)
         {
             _app = app;
-            _allEngines = C.TranslateAllEngines;
             BuildUi();
             ApplyTheme();
         }
@@ -121,8 +116,7 @@ namespace LiteTrans
 
             _btnPin.Size = _btnGear.Size = _btnClose.Size = new Size(D(32), D(28));
 
-            _enginePicker.Size = new Size(D(126), D(26));
-            _enginePicker.DropDownWidth = D(220);
+            _enginePicker.Size = new Size(D(160), D(26));
             _btnTrans.Size = new Size(D(76), D(30));
             _btnSpeak.Size = _btnCopy.Size = new Size(D(32), D(28));
 
@@ -266,17 +260,14 @@ namespace LiteTrans
                 BackColor = Color.Transparent,
                 Font = new Font("Microsoft YaHei UI", 8.5f),
             };
-            _enginePicker = new ComboBox
+            _enginePicker = new MultiSelectPicker
             {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                FlatStyle = FlatStyle.Flat,
-                IntegralHeight = false,
-                Size = new Size(D(126), D(26)),
+                Size = new Size(D(160), D(26)),
                 Font = new Font("Microsoft YaHei UI", 8.5f),
-                FormattingEnabled = true,
-                DropDownWidth = 220,
+                AccessibleName = "翻译引擎",
+                AccessibleDescription = "勾选参与翻译的一个或多个引擎",
             };
-            _enginePicker.SelectedIndexChanged += EnginePicker_SelectedIndexChanged;
+            _enginePicker.SelectionCommitted += EnginePicker_SelectionCommitted;
 
             _status = new Label
             {
@@ -344,59 +335,49 @@ namespace LiteTrans
             finally { _syncingModePicker = false; }
         }
 
-        private void EnginePicker_SelectedIndexChanged(object sender, EventArgs e)
+        private void EnginePicker_SelectionCommitted(object sender, EventArgs e)
         {
-            if (_syncingEnginePicker || _enginePicker.SelectedIndex < 0 ||
-                _enginePicker.SelectedIndex >= _engineKeys.Count) return;
+            var keys = _enginePicker.GetCheckedKeys();
+            if (keys.Count == 0) return;
 
-            var engine = _engineKeys[_enginePicker.SelectedIndex];
-            bool allEngines = engine == AllEnginesKey;
-            if (_allEngines == allEngines && (allEngines || C.Engine == engine)) return;
-
-            _allEngines = allEngines;
-            C.TranslateAllEngines = allEngines;
-            if (!allEngines) C.Engine = engine;
+            C.SelectedEngines = keys;
+            var available = Translator.GetConfiguredEngineKeys(C);
+            C.TranslateAllEngines = keys.Count == available.Count;
+            if (!ContainsEngine(keys, C.Engine)) C.Engine = keys[0];
             C.Save();
-            if (allEngines) EnsureAllEnginesWindowHeight();
-            SetStatus(allEngines ? "已开启全部引擎翻译" : "已切换到 " + EngineName(engine));
 
-            // 已有原文时立即重译，让下拉框的切换结果可见。
+            SetStatus("已选择 " + keys.Count + " 个引擎");
+            // 已有原文时立即重译，让勾选结果可见。
             if (!string.IsNullOrWhiteSpace(_src.Text)) TranslateNow(_src.Text);
+        }
+
+        private static bool ContainsEngine(List<string> list, string key)
+        {
+            if (list == null) return false;
+            foreach (var item in list)
+                if (string.Equals(item, key, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         private void SyncEnginePicker()
         {
             if (_enginePicker == null) return;
-            _syncingEnginePicker = true;
-            try
-            {
-                C.NormalizeAiProviders();
-                var preferred = C.Engine;
-                if (string.Equals(preferred, "ai", StringComparison.OrdinalIgnoreCase))
-                    preferred = Config.AiEngineKey(C.FindAiProvider("ai"));
-                if (string.IsNullOrWhiteSpace(preferred)) preferred = "transmart";
 
-                var keys = Translator.GetConfiguredEngineKeys(C);
-                bool hasPreferred = false;
-                foreach (var key in keys)
-                    if (string.Equals(key, preferred, StringComparison.OrdinalIgnoreCase)) { hasPreferred = true; break; }
-                if (!hasPreferred) keys.Add(preferred);
-                _engineKeys.Clear();
-                _engineKeys.Add(AllEnginesKey);
-                _engineKeys.AddRange(keys);
+            C.NormalizeAiProviders();
+            var preferred = C.Engine;
+            if (string.Equals(preferred, "ai", StringComparison.OrdinalIgnoreCase))
+                preferred = Config.AiEngineKey(C.FindAiProvider("ai"));
+            if (string.IsNullOrWhiteSpace(preferred)) preferred = "microsoft";
 
-                _enginePicker.BeginUpdate();
-                _enginePicker.Items.Clear();
-                foreach (var key in _engineKeys)
-                    _enginePicker.Items.Add(key == AllEnginesKey ? "⭐全部翻译⭐" : Translator.EngineDisplay(key, C));
-                var selected = _allEngines ? AllEnginesKey : preferred;
-                int index = 0;
-                for (int i = 0; i < _engineKeys.Count; i++)
-                    if (string.Equals(_engineKeys[i], selected, StringComparison.OrdinalIgnoreCase)) { index = i; break; }
-                if (_enginePicker.SelectedIndex != index) _enginePicker.SelectedIndex = index;
-                _enginePicker.EndUpdate();
-            }
-            finally { _syncingEnginePicker = false; }
+            var keys = Translator.GetConfiguredEngineKeys(C);
+            if (!ContainsEngine(keys, preferred) && Translator.IsEngineConfigured(preferred, C)) keys.Add(preferred);
+
+            var items = new List<KeyValuePair<string, string>>();
+            foreach (var key in keys)
+                items.Add(new KeyValuePair<string, string>(key, Translator.EngineDisplay(key, C)));
+
+            C.NormalizeEngineSelection();
+            _enginePicker.SetItems(items, C.SelectedEngines);
         }
     }
 }

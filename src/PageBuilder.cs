@@ -264,6 +264,36 @@ namespace LiteTrans
             return cb;
         }
 
+        /// <summary>带复选框的列表，适合多选引擎等少量选项。</summary>
+        public CheckedListBox CheckList(string label, IList<KeyValuePair<string, string>> options,
+                                        IList<string> checkedKeys, int height = 112)
+        {
+            _p.Controls.Add(MakeLabel(label));
+
+            var clb = new CheckedListBox
+            {
+                CheckOnClick = true,
+                BorderStyle = BorderStyle.FixedSingle,
+                IntegralHeight = false,
+                Location = new Point(D(CtrlX), _y),
+                Size = new Size(D(320), D(height)),
+                BackColor = Theme.Current.Card,
+                ForeColor = Theme.Current.Text,
+                Font = new Font("Microsoft YaHei UI", 9f),
+            };
+
+            var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (checkedKeys != null)
+                foreach (var key in checkedKeys) selected.Add(key);
+
+            for (int i = 0; i < options.Count; i++)
+                clb.Items.Add(options[i].Value, selected.Contains(options[i].Key));
+
+            _p.Controls.Add(clb);
+            _y += D(height) + D(10);
+            return clb;
+        }
+
         public TextBox TextField(string label, string field, int width = 300, bool password = false)
         {
             var fi = F(field);

@@ -152,25 +152,27 @@ namespace LiteTrans
         {
             if (string.IsNullOrWhiteSpace(text)) { SetStatus("没有可翻译的内容"); return; }
 
-            if (_allEngines) EnsureAllEnginesWindowHeight();
+            var cfgSnapshot = C.Clone();
+            var engines = GetSelectedEngineKeys(cfgSnapshot);
+            if (engines.Count == 0)
+            {
+                SetStatus("请先勾选至少一个翻译引擎");
+                return;
+            }
+
+            bool multi = engines.Count > 1;
+            if (multi) EnsureAllEnginesWindowHeight();
 
             int seq = ++_reqSeq;
             _btnTrans.Enabled = false;
             _btnTrans.Text = "翻译中";
             BeginLoadingDisplay();
-            SetStatus(_allEngines ? "正在请求全部已配置引擎 …" : "正在请求 " + EngineName(C.Engine) + " …");
+            SetStatus(multi
+                ? "正在请求 " + engines.Count + " 个引擎 …"
+                : "正在请求 " + EngineName(engines[0]) + " …");
 
-            var cfgSnapshot = C.Clone();
-            bool allEngines = _allEngines;
-            if (allEngines)
+            if (multi)
             {
-                var engines = OrderedEngineKeys(cfgSnapshot);
-                if (engines.Count == 0)
-                {
-                    CompleteTranslation(seq, new List<TransResult>(), true);
-                    return;
-                }
-
                 var completed = new List<TransResult>();
                 var completedLock = new object();
                 int pending = engines.Count;
@@ -215,14 +217,38 @@ namespace LiteTrans
                 return;
             }
 
+            string singleEngine = engines[0];
             ThreadPool.QueueUserWorkItem(delegate
             {
                 TransResult item;
-                try { item = Translator.Translate(text, cfgSnapshot); }
-                catch (Exception ex) { item = new TransResult { Source = text, Error = Http.DescribeError(ex) }; }
+                try
+                {
+                    var localCfg = cfgSnapshot.Clone();
+                    item = Translator.TranslateWithEngine(text, localCfg, singleEngine);
+                    if (string.IsNullOrWhiteSpace(item.Engine)) item.Engine = singleEngine;
+                }
+                catch (Exception ex) { item = new TransResult { Source = text, Engine = singleEngine, Error = Http.DescribeError(ex) }; }
                 var results = new List<TransResult> { item };
                 CompleteTranslation(seq, results, false);
             });
+        }
+
+        /// <summary>读取配置中实际勾选且当前可用的引擎；旧配置为空时回退到第一个可用引擎。</summary>
+        private List<string> GetSelectedEngineKeys(Config cfg)
+        {
+            var available = Translator.GetConfiguredEngineKeys(cfg);
+            var result = new List<string>();
+            if (cfg.SelectedEngines != null)
+            {
+                foreach (var key in cfg.SelectedEngines)
+                {
+                    if (string.IsNullOrWhiteSpace(key)) continue;
+                    if (!ContainsEngine(available, key)) continue;
+                    if (!ContainsEngine(result, key)) result.Add(key);
+                }
+            }
+            if (result.Count == 0 && available.Count > 0) result.Add(available[0]);
+            return result;
         }
 
         private void CompleteAllEnginesProgress(int seq, List<TransResult> results,
@@ -242,7 +268,7 @@ namespace LiteTrans
                     int success = 0;
                     foreach (var r in results)
                         if (r != null && r.Ok) success++;
-                    SetStatus("全部引擎 · 已完成 " + results.Count + "/" + total
+                    SetStatus("多引擎 · 已完成 " + results.Count + "/" + total
                         + " · 成功 " + success + (done ? "" : " · 翻译中…"));
 
                     if (done)
@@ -257,11 +283,11 @@ namespace LiteTrans
             catch { }
         }
 
-        /// <summary>全部引擎会纵向堆叠结果，自动给译文区留出更多空间。</summary>
+        /// <summary>多引擎结果会纵向堆叠，自动给译文区留出更多空间。</summary>
         private void EnsureAllEnginesWindowHeight()
         {
             var screen = Screen.FromControl(this).WorkingArea;
-            int engineCount = Translator.GetConfiguredEngineKeys(C).Count;
+            int engineCount = GetSelectedEngineKeys(C).Count;
             int desired = Math.Max(D(560), D(360) + engineCount * D(70));
             desired = Math.Min(desired, screen.Height);
             if (Height >= desired) return;
@@ -289,25 +315,6 @@ namespace LiteTrans
                 });
             }
             catch { }
-        }
-
-        /// <summary>按首选引擎优先排列，随后补上全部已配置引擎。</summary>
-        private List<string> OrderedEngineKeys(Config cfg)
-        {
-            var list = Translator.GetConfiguredEngineKeys(cfg);
-            var preferred = cfg.Engine;
-            if (string.IsNullOrWhiteSpace(preferred)) return list;
-
-            int index = -1;
-            for (int i = 0; i < list.Count; i++)
-                if (string.Equals(list[i], preferred, StringComparison.OrdinalIgnoreCase)) { index = i; break; }
-            if (index > 0)
-            {
-                var item = list[index];
-                list.RemoveAt(index);
-                list.Insert(0, item);
-            }
-            return list;
         }
 
         private static TransResult FirstSuccessful(List<TransResult> results)

@@ -25,8 +25,8 @@ namespace LiteTrans
         private readonly string _initialTranslationMode;
         private bool _translationModeTouched;
         private const int TranslateTabIndex = 3;
-        private ComboBox _preferredEnginePicker;
-        private List<KeyValuePair<string, string>> _preferredEngineOptions;
+        private CheckedListBox _engineCheckList;
+        private List<KeyValuePair<string, string>> _engineOptions;
 
         public SettingsForm(TrayApp app)
         {
@@ -198,12 +198,12 @@ namespace LiteTrans
 
         private void SelectTab(int index)
         {
-            if (index == TranslateTabIndex && _preferredEnginePicker != null)
+            if (index == TranslateTabIndex && _engineCheckList != null)
             {
                 // 高级接口页可能刚新增、删除或重命名了 AI 配置。
-                // 先写入编辑副本，再原地刷新首选引擎选项。
+                // 先写入编辑副本，再原地刷新引擎多选列表。
                 CommitEditors();
-                RefreshPreferredEngineOptions();
+                RefreshEngineOptions();
             }
 
             for (int i = 0; i < _pages.Count; i++)

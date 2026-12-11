@@ -46,7 +46,7 @@ namespace LiteTrans
             RenderResults(one, false);
         }
 
-        /// <summary>渲染单引擎或“全部引擎”结果；每个引擎独立显示成功/失败状态。</summary>
+        /// <summary>渲染单引擎或多引擎结果；每个引擎独立显示成功/失败状态。</summary>
         private void RenderResults(List<TransResult> results, bool allEngines)
         {
             var t = Theme.Current;
@@ -98,7 +98,7 @@ namespace LiteTrans
 
             if (allEngines)
             {
-                SetStatus("全部引擎 · 成功 " + success + "/" + results.Count
+                SetStatus("多引擎 · 成功 " + success + "/" + results.Count
                         + (_fromSelection ? " · 划词" : ""));
             }
             else
